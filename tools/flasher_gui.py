@@ -313,6 +313,7 @@ class FlasherApp:
         if ok:
             self.stage_text.set("完成")
             self.pbar["value"] = 100
+            self.percent_text.set("100%")
             self._append_log("✔ " + msg, "ok")
         else:
             self.stage_text.set("失败")
@@ -397,13 +398,12 @@ class FlasherApp:
                 "找不到固件态 CDC 串口，也不在 boot 态。\n"
                 "  固件没跑起来 / 没开 CDC / 或者需要手动让它在开机时进 boot")
 
-        self.log("  发 boot 命令到 %s" % cdc)
         for attempt in range(1, 5):
             if attempt > 1:
                 self.log("    第 %d 次重试" % attempt, "muted")
             t_send = time.time()
             if reburn.send_boot(cdc) and reburn.wait_boot(2.5):
-                self.log("  已进入 boot（%.1fs）" % (time.time() - t_send))
+                self.log("  已进入 boot（总耗时 %.1fs）" % (time.time() - t_send), "muted")
                 return True
             time.sleep(0.3)
         raise RuntimeError("四次尝试都没进 boot。检查 CDC 端口是否被串口助手占用")
@@ -483,12 +483,13 @@ class FlasherApp:
             dev = None
 
             back_cdc = None
-            for _ in range(20):
+            for i in range(20):
                 time.sleep(0.5)
                 if af.find_disk() is None:
                     back_cdc = reburn.find_cdc()
                     if back_cdc:
                         break
+                self._stage("步骤 6/6  等待设备重新枚举 %d/20" % (i + 1), 94 + i * 0.25)
             if back_cdc:
                 self.log("  固件已启动，CDC 在 %s" % back_cdc, "ok")
                 msg = "烧录完成，固件已运行（%s）" % back_cdc

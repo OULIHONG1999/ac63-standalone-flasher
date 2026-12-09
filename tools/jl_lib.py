@@ -71,13 +71,18 @@ def detect_port():
 
 def pulse_dtr(port=None, hold=0.35):
     """DTR 拉高 hold 秒再拉低 —— 本板实测唯一有效的进 boot 手法。
-    RTS 无效。hold<0.1s 会停在正常固件（1544:464B）。"""
+
+    坑：pyserial 打开串口时 DTR/RTS **默认都是 True**（.NET 默认 False）。
+    RTS 高时小板不响应 DTR，必须先显式拉低 RTS。
+    hold<0.1s 会停在正常固件（1544:464B）。
+    """
     import serial
     port = port or detect_port()
     ser = serial.Serial(port, 115200, rtscts=False, dsrdtr=False, timeout=0)
     try:
+        ser.rts = False          # 关键：不拉低 RTS，脉冲无效
         ser.dtr = False
-        time.sleep(0.2)
+        time.sleep(0.05)
         ser.dtr = True
         time.sleep(hold)
         ser.dtr = False

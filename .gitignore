@@ -1,0 +1,33 @@
+# 二进制与固件（见 NOTICE.md，不入库）
+*.bin
+*.pcap
+*.pcapng
+*.hex
+*.elf
+*.o
+*.a
+*.lst
+*.map
+
+# 抓包与临时产物
+captures/
+dump/
+baseline/
+*.tmp
+*.log
+!docs/**/*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# OS / 编辑器
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+.vscode/
+*.swp

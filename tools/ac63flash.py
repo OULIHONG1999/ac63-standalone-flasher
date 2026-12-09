@@ -204,7 +204,12 @@ def scsi(h, cdb, data=None, data_in=False, datalen=0, timeout=15):
 
 # ================================================================ 串口
 def detect_port():
-    """$JL_PORT > CH340/CH343/CH9102 > CP210x/FTDI > 第一个串口。"""
+    """$JL_PORT > 原厂下载器小板 > CH340/CH343/CH9102 > CP210x/FTDI > 报错。
+
+    原厂下载器小板的虚拟串口是 ROOT\\PORTS\\ 开头，不是 USB\\，所以单独认。
+    其余只认 hwid 以 USB\\ 开头的真实 USB 串口，排除蓝牙虚拟串口（BTHENUM\\）
+    和主板自带串口（ACPI\\），否则没插小板时会误选蓝牙口，报"信号灯超时"。
+    """
     env = os.environ.get("JL_PORT")
     if env:
         return env
@@ -212,14 +217,24 @@ def detect_port():
         from serial.tools import list_ports
     except Exception:
         return "COM7"
-    cands = list(list_ports.comports())
+    ports = list(list_ports.comports())
+    for p in ports:
+        blob = ((p.description or "") + " " + (p.hwid or "")).lower()
+        if "jlvirtualjtag" in blob or "jl_virtual" in blob:
+            return p.device
+    cands = [p for p in ports
+             if (p.hwid or "").upper().startswith("USB")]
     for p in cands:
         if p.vid == 0x1A86:
             return p.device
     for p in cands:
         if p.vid in (0x10C4, 0x0403):
             return p.device
-    return cands[0].device if cands else "COM7"
+    raise RuntimeError(
+        "未找到烧录通道（原厂 JLVirtualJtagSerial / CH340 / CH343 / CH9102 / CP210x / FTDI）。"
+        "当前可用串口: %s。请插好小板，或用 --port COMx / 环境变量 JL_PORT 指定。"
+        % (", ".join("%s=%s" % (p.device, p.description) for p in list_ports.comports()) or "无")
+    )
 
 
 def pulse_dtr(port=None, hold=0.35):
@@ -449,14 +464,15 @@ def op_run(dev, ms=2500):
     dev.open()
     dev.load_loader()
     ok, st, _ = dev.run(ms)
-    print("RUN -> ok=%s st=%s" % (ok, st))
     dev.close()
+    # 复位后芯片立刻掉线，这条 SCSI 事务拿不到正常响应，ok=False 是预期现象，
+    # 不能当失败。真正的判据是「有没有离开 boot 态」。
     for _ in range(20):
         time.sleep(0.5)
         if not dev.in_boot():
-            print("已离开 boot 态，固件在跑")
+            print("已复位，固件在跑（SCSI 响应 ok=%s st=%s，复位瞬间掉线属正常）" % (ok, st))
             return True
-    print("仍在 boot 态")
+    print("仍停在 boot 态（ok=%s st=%s）—— 固件可能没跑起来，查入口地址/镜像完整性" % (ok, st))
     return False
 
 

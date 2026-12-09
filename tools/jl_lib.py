@@ -49,7 +49,13 @@ TARGET_HINT = "BD19"
 
 # ---------------------------------------------------------------- 串口
 def detect_port():
-    """串口号：优先 $JL_PORT，其次自动找 CH9102 类 USB 串口，最后退回 COM7。"""
+    """串口号：优先 $JL_PORT，其次原厂下载器小板，再次 CH9102 类 USB 串口。
+
+    原厂下载器小板的虚拟串口是 ROOT\\PORTS\\ 开头，不是 USB\\，所以单独认。
+    其余只认 hwid 以 USB\\ 开头的真实 USB 串口桥（CH340/CH343/CH9102、CP210x、FTDI）。
+    蓝牙虚拟串口（BTHENUM\\）和主板串口（ACPI\\）不能拉 DTR，选了会报"信号灯超时"；
+    杰理自己的 CDC（如 1237:444D）更危险，误选会把别的板子烧掉 —— 所以宁可报错。
+    """
     env = os.environ.get("JL_PORT")
     if env:
         return env
@@ -57,16 +63,24 @@ def detect_port():
         from serial.tools import list_ports
     except Exception:
         return "COM7"
-    cands = list(list_ports.comports())
-    # 常见能拉 DTR 的桥接芯片
-    pref = [(p.device, p.vid, p.pid) for p in cands]
-    for dev, vid, pid in pref:
-        if vid == 0x1A86:            # WCH CH340/CH343/CH9102
-            return dev
-    for dev, vid, pid in pref:
-        if vid in (0x10C4, 0x0403):  # CP210x / FTDI
-            return dev
-    return cands[0].device if cands else "COM7"
+    ports = list(list_ports.comports())
+    for p in ports:
+        blob = ((p.description or "") + " " + (p.hwid or "")).lower()
+        if "jlvirtualjtag" in blob or "jl_virtual" in blob:
+            return p.device
+    cands = [p for p in ports
+             if (p.hwid or "").upper().startswith("USB")]
+    for p in cands:
+        if p.vid == 0x1A86:            # WCH CH340/CH343/CH9102
+            return p.device
+    for p in cands:
+        if p.vid in (0x10C4, 0x0403):  # CP210x / FTDI
+            return p.device
+    raise RuntimeError(
+        "未找到烧录通道（原厂 JLVirtualJtagSerial / CH340 / CH343 / CH9102 / CP210x / FTDI）。"
+        "当前可用串口: %s。请插好小板，或用 --port COMx / 环境变量 JL_PORT 指定。"
+        % (", ".join("%s=%s" % (p.device, p.description) for p in list_ports.comports()) or "无")
+    )
 
 
 def pulse_dtr(port=None, hold=0.35):

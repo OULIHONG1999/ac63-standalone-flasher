@@ -21,6 +21,7 @@
 | 能力 | 状态 |
 | --- | --- |
 | 进 boot 态（DTR 脉冲，无需手按） | ✅ 稳定 |
+| **进 boot 态（固件侧 IO 检测 / CDC 命令）** | ✅ 无需接线、无需 DTR |
 | 上传 loader 到 RAM | ✅ 46×512B 明文，回读零差异 |
 | 全片读取（512 KB） | ✅ 0.8 s |
 | 4 KB 扇区擦除 | ✅ |
@@ -28,6 +29,9 @@
 | 整片回读逐字节比对 | ✅ 零差异 |
 | 解除 SR 写保护 | ✅ `FC/09`+`FC/0A`+`FC/14` |
 | 运行固件（复位） | ✅ |
+| **一条命令闭环：发命令 → 烧 → 复位** | ✅ `reburn.py`，单轮约 10 s |
+| **固件侧 CDC 日志镜像** | ✅ 业务代码零改动，`printf` 全量镜像 |
+| **链路稳定性压测** | ✅ `stress_test.py`，四项可单独开关 |
 | 恢复写保护 | ⚠️ 未实现 |
 
 实测吞吐：34 扇区 / 139264 B / 约 1.2 s（**112–118 KB/s**）。
@@ -76,7 +80,56 @@ python tools\jl_own.py --port COM7 boot
 
 ---
 
-## 协议速查
+## 零接线烧录：一条命令闭环
+
+传统做法要手按按键、或者靠串口 DTR 拉 boot 脚。两种都不适合自动化和产线。
+
+本项目的做法是把「进 boot」搬进固件：
+
+1. 固件跑起来后枚举一个 CDC 虚拟串口（`4C4A:4155`）
+2. 往里发 `boot`，芯片软复位进 USB 下载模式（`4C4A:3442`）
+3. 工具自动接管，烧完复位回固件
+
+```powershell
+python tools\reburn.py jl_isd.bin
+```
+
+```
+[0/4] 烧录通道 COM4   固件 jl_isd.bin (233472 B)
+[1/4] 发 boot 命令到 COM11
+[2/4] 等设备进入 USB boot
+    已进入 boot (0.4s)
+[3/4] 烧录 jl_isd.bin
+    回读校验：一致
+[4/4] 复位回固件
+完成。固件已回到 COM11
+```
+
+固件侧源码在 [`firmware/apps_src/`](firmware/apps_src/)，接入步骤见 [`firmware/README.md`](firmware/README.md)。
+原理（为什么不能用 `--wrap`、环形缓冲怎么防撕裂）见 [`docs/08_固件侧_CDC日志镜像原理.md`](docs/08_固件侧_CDC日志镜像原理.md)。
+
+两个端口不是一回事：`--cdc` 是固件态虚拟串口（发命令），`--port` 是烧录通道（传 CDB）。都能自动探测，探测不到时手工指定。
+
+---
+
+## 稳定性
+
+`tools/stress_test.py` 四项独立开关，跑完出汇总表：
+
+```powershell
+python tools\stress_test.py --ping 50 --log 20 --boot 5 --cycles 2 --bin jl_isd.bin
+```
+
+| 项 | 内容 | 实测 |
+| --- | --- | --- |
+| 命令回显 | 连续 N 次 ping，统计成功率与延迟 | 50/50，中位 508 ms |
+| 日志洪水 | 触发 300 行洪水，统计吞吐/乱码/丢包 | 331~396 行，乱码 0，`drop=0` |
+| boot 往返 | 进 boot → 回固件，重复 N 次 | 5/5，进 boot 0.3~0.4 s |
+| 整轮实烧 | 完整烧写 → 复位 → 校验枚举 | 3/3，单轮 10.2 s |
+
+完整数据与改造前后的 bug 复盘见 [`docs/09_稳定性压测报告.md`](docs/09_稳定性压测报告.md)。
+
+---
 
 16 字节 CDB，走 SCSI `DeviceIoControl` 透传到 `\\.\X:` 卷（**不需要管理员权限**）：
 
@@ -110,11 +163,16 @@ python tools\jl_own.py --port COM7 boot
 ## 目录
 
 ```
-docs/     协议规格、逆向时间线、复现步骤、踩坑清单、固件侧 PWM 实践、单文件版原理与测试、BOOT按键进下载模式
-tools/    jl_lib.py + jl_own.py（拆分版）、ac63flash.py（单文件版）、抓包解析脚本
-data/     自研实测命令表、官方抓包命令分布、打包配置参考
-firmware/ 固件镜像与 loader 的获取说明（不含二进制，见下）
+docs/     01 协议规格        02 逆向时间线       03 复现步骤（完整）
+          04 踩坑与证伪清单   05 固件侧 PWM      06 单文件版原理与测试
+          07 BOOT 按键进下载  08 CDC 日志镜像原理  09 稳定性压测报告
+tools/    ac63flash.py（单文件版）、jl_own.py + jl_lib.py（拆分版）
+          reburn.py（一条命令闭环）、stress_test.py（压测）、parse_usb.py（抓包解析）
+data/     自研实测命令表、官方抓包命令分布
+firmware/ apps_src/（固件侧源码：CDC 镜像 + 开机 BOOT 检测）、镜像与 loader 获取说明
 ```
+
+**从哪开始**：想在别人板子上跑通，直接看 [`docs/03_复现步骤.md`](docs/03_复现步骤.md)，每一步都有预期输出。
 
 `docs/archive/` 保留了逆向过程中的**原始笔记**，包括后来被推翻的"加密"结论。**读之前先看 `docs/archive/README.md` 的作废标记**，别把弯路当结论。
 

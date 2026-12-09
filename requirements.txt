@@ -1,0 +1,3 @@
+pyserial>=3.5
+# 抓包解析还需要 tshark（Wireshark 自带），不通过 pip 安装
+# Windows: 装 Wireshark 时勾选 USBPcap

@@ -90,6 +90,24 @@ python tools\jl_own.py --port COM7 boot
 2. 往里发 `boot`，芯片软复位进 USB 下载模式（`4C4A:3442`）
 3. 工具自动接管，烧完复位回固件
 
+### 图形界面（推荐日常用）
+
+双击 `tools\flasher_gui.bat`，或：
+
+```powershell
+python tools\flasher_gui.py
+```
+
+窗口里选固件 → 点「一键下载」，六步全自动：进 boot → 传 loader → 解锁写保护 → 逐扇区擦写 → 整片回读校验 → 复位并确认重新枚举。进度条与日志实时显示。
+
+固件路径没指定时会自动猜工程默认产物 `cpu\bd19\tools\download\data_trans\jl_isd.bin`。
+
+窗口底部两个辅助按钮：「只进 BOOT」把板子推进下载模式停住，「复位运行」把停在 boot 的设备拉回固件。
+
+> 烧之前记得关掉串口助手（SerialDebug 等），它开着会占住 CDC 端口，工具会提示「CDC 端口被占用」。
+
+### 命令行
+
 ```powershell
 python tools\reburn.py jl_isd.bin
 ```
@@ -166,7 +184,8 @@ python tools\stress_test.py --ping 50 --log 20 --boot 5 --cycles 2 --bin jl_isd.
 docs/     01 协议规格        02 逆向时间线       03 复现步骤（完整）
           04 踩坑与证伪清单   05 固件侧 PWM      06 单文件版原理与测试
           07 BOOT 按键进下载  08 CDC 日志镜像原理  09 稳定性压测报告
-tools/    ac63flash.py（单文件版）、jl_own.py + jl_lib.py（拆分版）
+tools/    flasher_gui.py（桌面一键烧录）+ flasher_gui.bat（双击启动）
+          ac63flash.py（单文件版）、jl_own.py + jl_lib.py（拆分版）
           reburn.py（一条命令闭环）、stress_test.py（压测）、parse_usb.py（抓包解析）
 data/     自研实测命令表、官方抓包命令分布
 firmware/ apps_src/（固件侧源码：CDC 镜像 + 开机 BOOT 检测）、镜像与 loader 获取说明

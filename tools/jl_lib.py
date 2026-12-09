@@ -103,7 +103,11 @@ def pulse_rts(port=None, hold=0.50):
 
 # ---------------------------------------------------------------- 设备发现
 def descriptor(disk):
-    """读物理盘的产品名，失败返回 None。"""
+    """读物理盘描述符，失败返回 None（**需要管理员**）。
+
+    注意：返回的是 VendorId 字段。这台设备把 "BD19" 放在 Vendor 里
+    （Vendor='BD19    ', Product='UBOOT1.00'），不是放在 Product 里。
+    """
     h = k32.CreateFileW(r"\\.\PhysicalDrive%d" % disk, 0, 3, None, 3, 0, None)
     if h == wintypes.HANDLE(-1).value:
         return None
@@ -119,38 +123,79 @@ def descriptor(disk):
     return q.raw[vo:q.raw.find(b"\x00", vo)].decode("ascii", "ignore")
 
 
-def find_disk():
-    """找 boot 态设备的物理盘号。找不到返回 None。"""
-    for n in range(16):
-        d = descriptor(n)
-        if d and TARGET_HINT in d:
-            return n
+def volume_info(letter):
+    """查某个卷背后的磁盘。返回 (disk_no, vendor, product)，失败返回 None。
+
+    关键：IOCTL_STORAGE_QUERY_PROPERTY 在**卷句柄**上也能用，
+    而卷可以普通权限打开 —— 这就是免管理员的根据。
+    """
+    h = k32.CreateFileW("\\\\.\\%s:" % letter, 0, 3, None, 3, 0, None)
+    if h == wintypes.HANDLE(-1).value:
+        return None
+    q = ctypes.create_string_buffer(1024)
+    ret = wintypes.DWORD(0)
+    inb = ctypes.create_string_buffer(b"\x00" * 12)
+    ok = k32.DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, inb, 12, q, 1024,
+                             ctypes.byref(ret), None)
+    num = None
+    buf = ctypes.create_string_buffer(16)
+    r2 = wintypes.DWORD(0)
+    if k32.DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, buf, 16,
+                           ctypes.byref(r2), None):
+        num = int.from_bytes(buf.raw[4:8], "little")
+    k32.CloseHandle(h)
+    if not ok:
+        return None
+
+    def _s(off):
+        if not off or off >= 1024:
+            return ""
+        e = q.raw.find(b"\x00", off)
+        return q.raw[off:e].decode("ascii", "ignore")
+
+    voff = int.from_bytes(q.raw[12:16], "little")   # VendorIdOffset
+    poff = int.from_bytes(q.raw[16:20], "little")   # ProductIdOffset
+    return num, _s(voff).strip(), _s(poff).strip()
+
+
+def find_target():
+    """找 boot 态设备：扫所有卷，匹配 vendor/product 里的 BD19。
+    返回 (disk_no, letter, vendor, product) 或 None。免管理员。"""
+    for L in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        info = volume_info(L)
+        if not info:
+            continue
+        num, vendor, product = info
+        if TARGET_HINT in vendor.upper() or TARGET_HINT in product.upper():
+            return num, L, vendor, product
     return None
 
 
+def find_disk():
+    """兼容旧接口：只关心物理盘号。"""
+    t = find_target()
+    return t[0] if t else None
+
+
 def open_volume_for_disk(disk, rw=True):
-    """非管理员打不开 PhysicalDrive，但卷 \\\\.\\X: 可以。用设备号把卷和物理盘对上。"""
+    """把物理盘号映射到卷句柄。"""
     acc = 0xC0000000 if rw else 0x80000000
     for L in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-        h = k32.CreateFileW("\\\\.\\%s:" % L, acc, 3, None, 3, 0, None)
-        if h == wintypes.HANDLE(-1).value:
-            continue
-        buf = ctypes.create_string_buffer(16)
-        ret = wintypes.DWORD(0)
-        ok = k32.DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, buf, 16,
-                                 ctypes.byref(ret), None)
-        if ok and int.from_bytes(buf.raw[4:8], "little") == disk:
-            return h, L
-        k32.CloseHandle(h)
+        info = volume_info(L)
+        if info and info[0] == disk:
+            h = k32.CreateFileW("\\\\.\\%s:" % L, acc, 3, None, 3, 0, None)
+            if h != wintypes.HANDLE(-1).value:
+                return h, L
     return None, None
 
 
 def open_disk(disk=None):
-    """优先走卷（无需管理员），失败再退回物理盘（需管理员）。"""
+    """优先用卷（免管理员），失败再退回物理盘（需管理员）。"""
     if disk is None:
-        disk = find_disk()
-    if disk is None:
-        return None, None
+        t = find_target()
+        if t is None:
+            return None, None
+        disk = t[0]
     h, _ = open_volume_for_disk(disk)
     if h:
         return h, disk

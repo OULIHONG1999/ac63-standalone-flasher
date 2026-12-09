@@ -100,6 +100,8 @@ python tools\flasher_gui.py
 
 窗口里选固件 → 点「一键下载」，六步全自动：进 boot → 传 loader → 解锁写保护 → 逐扇区擦写 → 整片回读校验 → 复位并确认重新枚举。进度条与日志实时显示。
 
+![烧录完成](docs/img/flasher_gui_done.png)
+
 固件路径没指定时会自动猜工程默认产物 `cpu\bd19\tools\download\data_trans\jl_isd.bin`。
 
 窗口底部两个辅助按钮：「只进 BOOT」把板子推进下载模式停住，「复位运行」把停在 boot 的设备拉回固件。

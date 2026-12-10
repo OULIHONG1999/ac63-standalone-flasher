@@ -34,7 +34,7 @@
 | **链路稳定性压测** | ✅ `stress_test.py`，四项可单独开关 |
 | 恢复写保护 | ⚠️ 未实现 |
 
-实测吞吐：34 扇区 / 139264 B / 约 1.2 s（**112–118 KB/s**）。
+实测吞吐：57 扇区 / 233472 B / 约 1.9 s（**120 KB/s** 上下）。
 
 ---
 
@@ -76,7 +76,7 @@ python tools\jl_own.py --port COM7 boot
 | `tools/jl_own.py` + `tools/jl_lib.py` | **拆分版**。Win32 / 协议 / 操作分层，改起来清楚 |
 | `tools/ac63flash.py` | **单文件版**。一个文件，零依赖（除 `pyserial`），拷走就能用 |
 
-命令行**完全一致**，把上面所有命令里的 `jl_own.py` 换成 `ac63flash.py` 即可。两版在真机上读过同一区段、哈希一致；写入由单文件版完成、回读校验由拆分版完成，交叉验证通过。原理与实测数据见 [`docs/06_单文件版原理与测试、BOOT按键进下载模式.md`](docs/06_单文件版原理与测试、BOOT按键进下载模式.md)。
+命令行**完全一致**，把上面所有命令里的 `jl_own.py` 换成 `ac63flash.py` 即可。两版在真机上读过同一区段、哈希一致；写入由单文件版完成、回读校验由拆分版完成，交叉验证通过。原理与实测数据见 [`docs/06_单文件版原理与测试.md`](docs/06_单文件版原理与测试.md)。
 
 ---
 
@@ -186,12 +186,19 @@ python tools\stress_test.py --ping 50 --log 20 --boot 5 --cycles 2 --bin jl_isd.
 docs/     01 协议规格        02 逆向时间线       03 复现步骤（完整）
           04 踩坑与证伪清单   05 固件侧 PWM      06 单文件版原理与测试
           07 BOOT 按键进下载  08 CDC 日志镜像原理  09 稳定性压测报告
+          10 空闲时CDC掉线排查  11 三条进boot路径与SDK下载模式
 tools/    flasher_gui.py（桌面一键烧录）+ flasher_gui.bat（双击启动）
           ac63flash.py（单文件版）、jl_own.py + jl_lib.py（拆分版）
           reburn.py（一条命令闭环）、stress_test.py（压测）、parse_usb.py（抓包解析）
+          cdc_keepalive.py（占住 CDC 端口，避免空闲掉线）
 data/     自研实测命令表、官方抓包命令分布
 firmware/ apps_src/（固件侧源码：CDC 镜像 + 开机 BOOT 检测）、镜像与 loader 获取说明
 ```
+
+**三条进 boot 路径要一起看**：开机 IO 检测（B）、CDC 发命令（C）、DTR 拉低（A）
+最后都收敛到同一处——往 RAM `0x800` 写 boot tag 再软复位。完整串联图、
+loader 与镜像的实测关系、SDK 里 `go_mask_usb_updata()` 的原始实现，
+见 [`docs/11_三条进boot路径与SDK下载模式.md`](docs/11_三条进boot路径与SDK下载模式.md)。
 
 **从哪开始**：想在别人板子上跑通，直接看 [`docs/03_复现步骤.md`](docs/03_复现步骤.md)，每一步都有预期输出。
 
